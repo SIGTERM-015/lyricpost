@@ -11,7 +11,8 @@ async function readCover(file: File): Promise<string> {
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.9);
+  // Keep transparency for PNG/WebP art; JPEG would turn it black.
+  return file.type === "image/jpeg" ? canvas.toDataURL("image/jpeg", 0.9) : canvas.toDataURL("image/png");
 }
 
 export function Custom() {
@@ -70,7 +71,13 @@ export function Custom() {
             class="visually-hidden"
             onChange={async (e) => {
               const file = e.currentTarget.files?.[0];
-              if (file) cover.value = await readCover(file);
+              if (!file) return;
+              try {
+                cover.value = await readCover(file);
+                error.value = null;
+              } catch {
+                error.value = t.coverUnreadable;
+              }
             }}
           />
         </label>

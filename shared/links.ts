@@ -16,9 +16,10 @@ export function parseLink(input: string): ParsedLink | null {
   const spotifyUri = text.match(/^spotify:track:([A-Za-z0-9]{22})$/);
   if (spotifyUri) return { kind: "ref", ref: `sp:${spotifyUri[1]}` };
 
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
   let url: URL;
   try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+    url = new URL(hasScheme ? text : `https://${text}`);
   } catch {
     return null;
   }
@@ -81,7 +82,8 @@ export function parseLink(input: string): ParsedLink | null {
         : { kind: "unsupported", reason: "not-a-track" };
     }
   }
-  return { kind: "unsupported", reason: "unknown-site" };
+  // Without a scheme, "R.E.M." or "t.A.T.u" is a search, not a website.
+  return hasScheme ? { kind: "unsupported", reason: "unknown-site" } : null;
 }
 
 export function isTrackRef(value: string): value is TrackRef {

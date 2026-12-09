@@ -1,5 +1,7 @@
 import {
   HttpError,
+  normalizeText,
+  stripTitleEditions,
   asFiniteNumber,
   asNonEmptyString,
   fetchJson,
@@ -162,8 +164,10 @@ export async function resolveSpotifyTrack(id: string): Promise<Track> {
   let album: string | null = null;
   let durationSec: number | null = null;
   try {
+    // oEmbed has no artist, so only trust a hit whose title is the same song.
+    const wanted = normalizeText(stripTitleEditions(oembed.title));
     const matches = await searchDeezer(oembed.title, 5);
-    const first = matches[0];
+    const first = matches.find((m) => normalizeText(stripTitleEditions(m.title)) === wanted);
     if (first) {
       artists = first.artists;
       album = first.album;

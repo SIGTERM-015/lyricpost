@@ -78,12 +78,22 @@ export function parseLrclibList(data: unknown): LrclibEntry[] {
   return entries;
 }
 
+function entryMeta(entry: LrclibEntry): Pick<Lyrics, "id" | "title" | "artist" | "album" | "durationSec"> {
+  return {
+    id: entry.id,
+    title: entry.trackName,
+    artist: entry.artistName,
+    album: entry.albumName,
+    durationSec: entry.duration,
+  };
+}
+
 export function entryToLyrics(entry: LrclibEntry): Lyrics {
   if (entry.syncedLyrics) {
     const lines = parseSynced(entry.syncedLyrics);
     if (lines.length > 0) {
       return {
-        id: entry.id,
+        ...entryMeta(entry),
         instrumental: entry.instrumental,
         synced: true,
         lines,
@@ -92,14 +102,14 @@ export function entryToLyrics(entry: LrclibEntry): Lyrics {
   }
   if (entry.plainLyrics) {
     return {
-      id: entry.id,
+      ...entryMeta(entry),
       instrumental: entry.instrumental,
       synced: false,
       lines: parsePlain(entry.plainLyrics),
     };
   }
   return {
-    id: entry.id,
+    ...entryMeta(entry),
     instrumental: entry.instrumental,
     synced: false,
     lines: [],

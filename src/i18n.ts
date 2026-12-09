@@ -74,6 +74,7 @@ const es = {
   downloaded: "Imagen descargada",
   copied: "Imagen copiada",
   linkCopied: "Enlace copiado",
+  copyLinkFailed: "No se ha podido copiar el enlace.",
   exportFailed: "No se ha podido generar la imagen.",
   copyUnsupported: "Este navegador no deja copiar imágenes. Descárgala.",
   // custom
@@ -84,6 +85,7 @@ const es = {
   createCard: "Crear tarjeta",
   needTitle: "Ponle un título.",
   needLyrics: "Escribe al menos una línea.",
+  coverUnreadable: "No se ha podido leer esa imagen. Prueba con un JPG o PNG.",
   // chrome
   themeToggle: "Cambiar tema",
   credits: "Basado en LyricPost de",
@@ -167,6 +169,7 @@ const en: Dict = {
   downloaded: "Image downloaded",
   copied: "Image copied",
   linkCopied: "Link copied",
+  copyLinkFailed: "The link couldn't be copied.",
   exportFailed: "The image couldn't be generated.",
   copyUnsupported: "This browser can't copy images. Download it instead.",
   customTitle: "Your own song",
@@ -176,6 +179,7 @@ const en: Dict = {
   createCard: "Create card",
   needTitle: "Give it a title.",
   needLyrics: "Write at least one line.",
+  coverUnreadable: "That image couldn't be read. Try a JPG or PNG.",
   themeToggle: "Toggle theme",
   credits: "Based on LyricPost by",
   reworked: "Reworked by",

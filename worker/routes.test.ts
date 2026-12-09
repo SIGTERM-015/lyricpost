@@ -81,3 +81,24 @@ describe("routeApiRequest boundary validation", () => {
     expect(extractSpotifyTrackFromHtml("<html>nothing</html>")).toBeNull();
   });
 });
+
+describe("short links", () => {
+  it("refuses to follow a short link off the allowlist", async () => {
+    // spotify.link is allowed as the first hop; a redirect elsewhere stops the walk.
+    const realFetch = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response(null, { status: 302, headers: { Location: "https://evil.example/track" } });
+    }) as typeof fetch;
+    try {
+      const res = await routeApiRequest(
+        new Request("https://lyricpost.test/api/resolve?url=" + encodeURIComponent("https://spotify.link/abc")),
+      );
+      expect(res.status).toBe(400);
+      expect(calls).toEqual(["https://spotify.link/abc"]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

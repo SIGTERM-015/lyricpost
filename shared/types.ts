@@ -39,6 +39,11 @@ export interface LyricsCandidate {
 
 export interface Lyrics {
   id: number;
+  /** The lrclib entry's own metadata, which can differ from the track's. */
+  title: string;
+  artist: string;
+  album: string | null;
+  durationSec: number | null;
   instrumental: boolean;
   synced: boolean;
   lines: LyricLine[];

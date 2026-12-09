@@ -52,9 +52,8 @@ export function Home() {
       results.value = { status: "loading", q };
       searchTracks(q, ctrl.signal)
         .then((tracks) => (results.value = { status: "done", q, tracks }))
-        .catch((err) => {
+        .catch(() => {
           if (!ctrl.signal.aborted) results.value = { status: "error", q };
-          void err;
         });
     }, 280);
     return () => {
@@ -69,7 +68,7 @@ export function Home() {
     if (!q) return inputRef.current?.focus();
     if (isLink) return void openLink(q);
     const r = results.value;
-    if (r.status === "done" && r.tracks[0]) openTrack(r.tracks[0]);
+    if (r.status === "done" && r.q === q && r.tracks[0]) openTrack(r.tracks[0]);
   };
 
   const r = results.value;
@@ -108,7 +107,8 @@ export function Home() {
               }
             }}
             aria-describedby="omnibox-status"
-            disabled={opening}
+            readOnly={opening}
+            aria-busy={opening}
           />
           {isLink && (
             <button type="submit" class="omnibox-go" disabled={opening}>

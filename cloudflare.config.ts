@@ -10,6 +10,7 @@ export default defineConfig({
       notFoundHandling: "single-page-application",
       runWorkerFirst: ["/api/*"],
     },
+    domains: ["lyricpost.sigterm.vodka"],
     observability: { enabled: true },
   },
 });

@@ -329,6 +329,10 @@ describe("lrclib mapping and ranking", () => {
     expect(res).toEqual({
       lyrics: {
         id: 99,
+        title: "Orion",
+        artist: "Metallica",
+        album: "Master of Puppets",
+        durationSec: 507,
         instrumental: true,
         synced: false,
         lines: [],
@@ -357,6 +361,10 @@ describe("lrclib mapping and ranking", () => {
     });
     expect(lyrics).toEqual({
       id: 10,
+      title: "Test",
+      artist: "Artist",
+      album: null,
+      durationSec: 200,
       instrumental: false,
       synced: false,
       lines: [

@@ -33,11 +33,15 @@ describe("parseLink", () => {
       reason: "not-a-track",
     });
     expect(parseLink("https://example.com/song")).toEqual({ kind: "unsupported", reason: "unknown-site" });
+    expect(parseLink("youtube.com/feed/trending")).toEqual({ kind: "unsupported", reason: "not-a-track" });
   });
 
   it("treats plain text as a search", () => {
     expect(parseLink("bohemian rhapsody")).toBeNull();
     expect(parseLink("queen")).toBeNull();
     expect(parseLink("  ")).toBeNull();
+    expect(parseLink("R.E.M.")).toBeNull();
+    expect(parseLink("t.A.T.u")).toBeNull();
+    expect(parseLink("Mr.Brightside")).toBeNull();
   });
 });

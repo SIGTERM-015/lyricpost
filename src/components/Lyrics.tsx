@@ -105,7 +105,7 @@ export function LyricsPane() {
   }
 
   const picked = new Set(selection.value);
-  const synced = st.origin.kind === "lrclib" && st.origin.synced;
+  const synced = st.origin.kind === "lrclib" && st.origin.entry.synced;
   const source =
     st.origin.kind === "manual" ? t.ownLyrics : st.origin.kind === "lrclib" && synced ? t.syncedFrom : t.plainFrom;
 

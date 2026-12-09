@@ -19,4 +19,10 @@ describe("design params", () => {
     const { design } = readDesign(new URLSearchParams("tpl=hologram&bg=zzz&lb=none"), base);
     expect(design).toEqual({ ...base, label: "none" });
   });
+
+  it("gives Deezer search results and custom songs no platform label", () => {
+    expect(defaultDesign("deezer").label).toBe("none");
+    expect(defaultDesign("custom").label).toBe("none");
+    expect(defaultDesign("spotify").label).toBe("spotify");
+  });
 });

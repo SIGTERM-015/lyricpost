@@ -37,7 +37,9 @@ export function defaultDesign(platform: Platform, bg = DEFAULT_BG): Design {
     align: "left",
     tone: "auto",
     bg,
-    label: platform === "custom" ? "none" : platform,
+    // Search results come from Deezer without the user choosing it, so they get no label;
+    // a pasted Spotify/YouTube/Apple link keeps its platform.
+    label: platform === "custom" || platform === "deezer" ? "none" : platform,
   };
 }
 

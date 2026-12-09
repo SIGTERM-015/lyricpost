@@ -1,13 +1,13 @@
 import { batch, computed, effect, signal } from "@preact/signals";
 import { isTrackRef } from "../shared/links.ts";
-import type { LyricLine, LyricsCandidate, LyricsResponse, Track } from "../shared/types.ts";
+import type { LyricLine, Lyrics, LyricsCandidate, LyricsResponse, Track } from "../shared/types.ts";
 import { ApiError, fetchLyrics, fetchLyricsById, resolveTrack } from "./api.ts";
 import { type Design, defaultDesign, readDesign, writeDesign } from "./design.ts";
 import { t } from "./i18n.ts";
 import { type Hex, paletteFromImage } from "./palette.ts";
 import { decodeRanges, encodeRanges, toggleLine } from "./selection.ts";
 
-export type LyricsOrigin = { kind: "lrclib"; id: number; synced: boolean } | { kind: "manual" } | { kind: "none" };
+export type LyricsOrigin = { kind: "lrclib"; entry: LyricsCandidate } | { kind: "manual" } | { kind: "none" };
 
 export type LyricsState =
   | { status: "loading" }
@@ -67,6 +67,15 @@ export function notify(text: string): void {
 
 /** Increments on every song change so late async results can be dropped. */
 let session = 0;
+/** Increments on every lyrics change within a song (version switch, manual text). */
+let lyricsSeq = 0;
+/** Set once the user picks a colour, so the cover palette stops choosing for them. */
+let bgTouched = false;
+
+export function setDesign<K extends keyof Design>(key: K, value: Design[K]): void {
+  if (key === "bg") bgTouched = true;
+  design.value = { ...design.value, [key]: value };
+}
 
 interface OpenOptions {
   /** Line ranges from a permalink. */
@@ -80,10 +89,12 @@ interface OpenOptions {
 
 export function openTrack(next: Track, opts: OpenOptions = {}): void {
   const id = ++session;
+  lyricsSeq++;
   const base = defaultDesign(next.platform, next.accent ?? undefined);
   const { design: fromUrl, explicit } = opts.params
     ? readDesign(opts.params, base)
     : { design: base, explicit: new Set<keyof Design>() };
+  bgTouched = explicit.has("bg");
 
   batch(() => {
     track.value = next;
@@ -108,7 +119,7 @@ export function openTrack(next: Track, opts: OpenOptions = {}): void {
         if (id !== session) return;
         const merged = [...new Set([...(next.accent ? [next.accent as Hex] : []), ...colours])].slice(0, 6);
         palette.value = merged;
-        if (!explicit.has("bg") && !next.accent && merged[0]) design.value = { ...design.value, bg: merged[0] };
+        if (!bgTouched && !next.accent && merged[0]) design.value = { ...design.value, bg: merged[0] };
       })
       .catch(() => {});
   }
@@ -116,15 +127,42 @@ export function openTrack(next: Track, opts: OpenOptions = {}): void {
 }
 
 async function loadLyrics(tr: Track, id: number, lyricsId?: number, ranges?: string): Promise<void> {
+  const seq = ++lyricsSeq;
   try {
-    const res = lyricsId ? await fetchLyricsById(lyricsId) : await fetchLyrics(tr);
-    if (id !== session) return;
+    let res = lyricsId ? await fetchLyricsById(lyricsId) : await fetchLyrics(tr);
+    // A permalink names one version; fetch the search too so the other versions stay listed.
+    if (lyricsId && res.lyrics) {
+      const search = await fetchLyrics(tr).catch(() => null);
+      if (search) {
+        const others = [search.lyrics, ...search.candidates]
+          .filter((c) => c !== null && c.id !== lyricsId)
+          .map((c) => toCandidate(c!));
+        res = { lyrics: res.lyrics, candidates: dedupe(others).slice(0, 8) };
+      }
+    }
+    if (id !== session || seq !== lyricsSeq) return;
     applyLyrics(res);
     const st = lyrics.value;
     if (ranges && st.status === "ready") selection.value = decodeRanges(ranges, st.lines.length);
   } catch {
-    if (id === session) lyrics.value = { status: "error" };
+    if (id === session && seq === lyricsSeq) lyrics.value = { status: "error" };
   }
+}
+
+function toCandidate(c: Lyrics | LyricsCandidate): LyricsCandidate {
+  return {
+    id: c.id,
+    title: c.title,
+    artist: c.artist,
+    album: c.album,
+    durationSec: c.durationSec,
+    synced: c.synced,
+  };
+}
+
+function dedupe(list: LyricsCandidate[]): LyricsCandidate[] {
+  const seen = new Set<number>();
+  return list.filter((c) => !seen.has(c.id) && seen.add(c.id));
 }
 
 function applyLyrics(res: LyricsResponse, keepCandidates?: LyricsCandidate[]): void {
@@ -133,7 +171,7 @@ function applyLyrics(res: LyricsResponse, keepCandidates?: LyricsCandidate[]): v
     lyrics.value = {
       status: "ready",
       lines: l?.lines ?? [],
-      origin: l ? { kind: "lrclib", id: l.id, synced: l.synced } : { kind: "none" },
+      origin: l ? { kind: "lrclib", entry: toCandidate(l) } : { kind: "none" },
       instrumental: l?.instrumental ?? false,
       candidates: keepCandidates ?? res.candidates,
     };
@@ -154,29 +192,23 @@ export function retryLyrics(): void {
 /** Switches to another lrclib entry; the version being left stays in the list. */
 export async function switchLyrics(candidateId: number): Promise<void> {
   const st = lyrics.value;
-  const tr = track.value;
-  if (st.status !== "ready" || !tr) return;
+  if (st.status !== "ready") return;
   const id = session;
-  const remaining = st.candidates.filter((c) => c.id !== candidateId);
-  if (st.origin.kind === "lrclib") {
-    remaining.unshift({
-      id: st.origin.id,
-      title: tr.title,
-      artist: tr.artists[0] ?? "",
-      album: tr.album,
-      durationSec: tr.durationSec,
-      synced: st.origin.synced,
-    });
-  }
+  const seq = ++lyricsSeq;
+  const remaining = dedupe([
+    ...(st.origin.kind === "lrclib" ? [st.origin.entry] : []),
+    ...st.candidates.filter((c) => c.id !== candidateId),
+  ]);
   try {
     const res = await fetchLyricsById(candidateId);
-    if (id === session) applyLyrics(res, remaining);
+    if (id === session && seq === lyricsSeq) applyLyrics(res, remaining);
   } catch {
-    notify(t.lyricsFailed);
+    if (id === session && seq === lyricsSeq) notify(t.lyricsFailed);
   }
 }
 
 export function setManualLyrics(text: string): void {
+  lyricsSeq++;
   const lines = text
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -201,7 +233,6 @@ export function pickLine(index: number, extend: boolean): void {
   batch(() => {
     selection.value = toggleLine(selection.value, index, anchor.value, extend);
     anchor.value = index;
-    if (edits.value?.lines) edits.value = { ...edits.value, lines: null };
   });
 }
 
@@ -227,13 +258,13 @@ export function goCustom(): void {
 }
 
 /** Opens whatever a pasted link points to. */
-export async function openLink(url: string): Promise<void> {
+export async function openLink(url: string, history: "push" | "replace" = "push"): Promise<void> {
   const id = ++session;
   view.value = { name: "opening" };
   homeError.value = null;
   try {
     const tr = await resolveTrack({ url });
-    if (id === session) openTrack(tr);
+    if (id === session) openTrack(tr, { history });
   } catch (err) {
     if (id !== session) return;
     view.value = { name: "home" };
@@ -263,12 +294,20 @@ function loadRecents(): Track[] {
 function rememberTrack(tr: Track): void {
   const next = [tr, ...recents.value.filter((r) => r.ref !== tr.ref)].slice(0, 8);
   recents.value = next;
-  localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
+  try {
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
+  } catch {
+    // Storage full or disabled: recents just won't persist.
+  }
 }
 
 export function clearRecents(): void {
   recents.value = [];
-  localStorage.removeItem(RECENTS_KEY);
+  try {
+    localStorage.removeItem(RECENTS_KEY);
+  } catch {
+    // Nothing to clear.
+  }
 }
 
 // ---------------------------------------------------------------- permalink
@@ -280,7 +319,7 @@ export const permalink = computed(() => {
   const params = new URLSearchParams({ t: tr.ref });
   const st = lyrics.value;
   if (st.status === "ready" && st.origin.kind === "lrclib") {
-    params.set("v", String(st.origin.id));
+    params.set("v", String(st.origin.entry.id));
     if (selection.value.length) params.set("l", encodeRanges(selection.value));
   }
   writeDesign(params, design.value, defaultDesign(tr.platform, tr.accent ?? undefined));
@@ -328,13 +367,15 @@ effect(() => {
 export async function restoreFromUrl(): Promise<void> {
   const params = new URLSearchParams(location.search);
   if (params.has("custom")) {
+    session++;
     view.value = { name: "custom" };
     return;
   }
   const shared = params.get("url") ?? params.get("text");
   if (shared) {
     const match = shared.match(/https?:\/\/\S+/);
-    if (match) return openLink(match[0]);
+    // Share-target entries are replaced so Back doesn't reopen the song forever.
+    if (match) return openLink(match[0], "replace");
   }
   const ref = params.get("t");
   if (!ref || !isTrackRef(ref)) {

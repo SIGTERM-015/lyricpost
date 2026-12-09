@@ -3,12 +3,8 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { type Design, OPTIONS } from "../design.ts";
 import { canCopyImage, canShareFiles, copyPng, downloadBlob, fileName, renderPng } from "../export.ts";
 import { t } from "../i18n.ts";
-import { cardText, design, edits, notify, palette, permalink, track } from "../store.ts";
+import { cardText, design, edits, notify, palette, permalink, setDesign as set, track } from "../store.ts";
 import { Card } from "./Card.tsx";
-
-function set<K extends keyof Design>(key: K, value: Design[K]) {
-  design.value = { ...design.value, [key]: value };
-}
 
 /** A labelled row of mutually exclusive options. */
 function Segmented<K extends Exclude<keyof Design, "bg">>({
@@ -77,10 +73,12 @@ function TextEditor({ onClose }: { onClose: () => void }) {
       class="text-editor"
       onSubmit={(e) => {
         e.preventDefault();
+        const typed = lines.value.split("\n").map((l) => l.trim()).filter(Boolean);
+        const unchanged = typed.join("\n") === text.lines.join("\n") && !edits.value?.lines;
         edits.value = {
           title: title.value,
           artist: artist.value,
-          lines: lines.value === text.lines.join("\n") && !edits.value?.lines ? null : lines.value.split("\n"),
+          lines: unchanged || typed.length === 0 ? null : typed,
         };
         onClose();
       }}
@@ -88,7 +86,7 @@ function TextEditor({ onClose }: { onClose: () => void }) {
       <h3>{t.editTextTitle}</h3>
       <label>
         <span>{t.songTitle}</span>
-        <input value={title.value} onInput={(e) => (title.value = e.currentTarget.value)} />
+        <input autoFocus value={title.value} onInput={(e) => (title.value = e.currentTarget.value)} />
       </label>
       <label>
         <span>{t.songArtist}</span>
@@ -169,9 +167,14 @@ export function Studio() {
         const blob = await renderPng(el);
         if (kind === "share") {
           const file = new File([blob], name, { type: "image/png" });
-          await navigator.share({ files: [file], title: text.title }).catch((err: DOMException) => {
-            if (err.name !== "AbortError") throw err;
-          });
+          try {
+            await navigator.share({ files: [file], title: text.title });
+          } catch (err) {
+            if ((err as DOMException).name === "AbortError") return;
+            // Safari drops the user gesture while the image renders; fall back to a download.
+            downloadBlob(blob, name);
+            notify(t.downloaded);
+          }
         } else {
           downloadBlob(blob, name);
           notify(t.downloaded);
@@ -187,8 +190,12 @@ export function Studio() {
 
   const copyLink = async () => {
     if (!permalink.value) return;
-    await navigator.clipboard.writeText(new URL(permalink.value, location.origin).href);
-    notify(t.linkCopied);
+    try {
+      await navigator.clipboard.writeText(new URL(permalink.value, location.origin).href);
+      notify(t.linkCopied);
+    } catch {
+      notify(t.copyLinkFailed);
+    }
   };
 
   return (
@@ -210,16 +217,15 @@ export function Studio() {
         <button type="button" class="button primary" disabled={!!busy.value || noLines} onClick={() => run("download")}>
           {busy.value === "download" ? "…" : t.download}
         </button>
-        {canShareFiles() ? (
+        {canShareFiles() && (
           <button type="button" class="button" disabled={!!busy.value || noLines} onClick={() => run("share")}>
             {t.share}
           </button>
-        ) : (
-          canCopyImage && (
-            <button type="button" class="button" disabled={!!busy.value || noLines} onClick={() => run("copy")}>
-              {busy.value === "copy" ? "…" : t.copyImage}
-            </button>
-          )
+        )}
+        {canCopyImage && (
+          <button type="button" class="button" disabled={!!busy.value || noLines} onClick={() => run("copy")}>
+            {busy.value === "copy" ? "…" : t.copyImage}
+          </button>
         )}
         {permalink.value && (
           <button type="button" class="button ghost" onClick={copyLink}>

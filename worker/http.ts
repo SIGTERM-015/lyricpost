@@ -50,12 +50,35 @@ export async function fetchJson(
   try {
     data = await response.json();
   } catch {
-    if (!response.ok) {
-      throw new HttpError(502, `Upstream returned HTTP ${response.status}`);
-    }
+    // Error pages are often plain text ("Not Found"); let callers act on the status.
+    if (!response.ok) return { status: response.status, data: undefined };
     throw new HttpError(502, "Upstream returned invalid JSON");
   }
   return { status: response.status, data };
+}
+
+/** Reads at most `limit` bytes of a body as text, cancelling the rest. */
+export async function readTextCapped(response: Response, limit: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (size < limit) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.byteLength;
+  }
+  await reader.cancel().catch(() => {});
+  const bytes = new Uint8Array(Math.min(size, limit));
+  let offset = 0;
+  for (const chunk of chunks) {
+    const part = chunk.subarray(0, bytes.length - offset);
+    bytes.set(part, offset);
+    offset += part.byteLength;
+    if (offset >= bytes.length) break;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 /** Lowercase, decompose accents, strip punctuation and parenthesized/bracketed parts. */

@@ -7,7 +7,7 @@ import type {
   Track,
   TrackRef,
 } from "../shared/types.ts";
-import { HttpError, fetchWithTimeout } from "./http.ts";
+import { HttpError, fetchWithTimeout, readTextCapped } from "./http.ts";
 import { resolveAppleTrack } from "./sources/apple.ts";
 import { resolveDeezerTrack, searchDeezer } from "./sources/deezer.ts";
 import { getLyricsById, searchLyrics } from "./sources/lrclib.ts";
@@ -20,15 +20,34 @@ const MAX_LIMIT = 20;
 const MAX_REDIRECT_HOPS = 3;
 const SPOTIFY_TRACK_URL_RE = /https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]{22})/i;
 const CACHE_CONTROL = "public, max-age=3600, s-maxage=86400";
+/** For answers that may improve on retry (partial metadata, nothing found yet). */
+const SHORT_CACHE_CONTROL = "public, max-age=300, s-maxage=600";
 
-function jsonResponse<T>(body: T, status = 200): Response {
+/** Hosts a short link may redirect through; anything else stops the walk. */
+const SHORT_LINK_HOSTS = new Set([
+  "spotify.link",
+  "spotify.app.link",
+  "open.spotify.com",
+  "link.deezer.com",
+  "deezer.page.link",
+  "www.deezer.com",
+  "deezer.com",
+]);
+const MAX_SHORT_LINK_BODY = 256 * 1024;
+
+function jsonResponse<T>(body: T, status = 200, cacheControl = CACHE_CONTROL): Response {
   const headers: Record<string, string> = {
     "Content-Type": "application/json; charset=utf-8",
   };
   if (status === 200) {
-    headers["Cache-Control"] = CACHE_CONTROL;
+    headers["Cache-Control"] = cacheControl;
   }
   return new Response(JSON.stringify(body), { status, headers });
+}
+
+/** A track missing its artist or duration is a degraded fallback; don't pin it for a day. */
+function trackCacheControl(track: Track): string {
+  return track.artists.length > 0 && track.durationSec !== null ? CACHE_CONTROL : SHORT_CACHE_CONTROL;
 }
 
 function errorResponse(status: number, error: string): Response {
@@ -49,6 +68,8 @@ async function resolveShortLink(
   let currentUrl = startUrl;
 
   for (let hop = 0; hop < MAX_REDIRECT_HOPS; hop++) {
+    const current = new URL(currentUrl);
+    if (current.protocol !== "https:" || !SHORT_LINK_HOSTS.has(current.hostname)) break;
     const res = await fetchWithTimeout(currentUrl, {
       redirect: "manual",
       headers: {
@@ -58,6 +79,7 @@ async function resolveShortLink(
     });
 
     if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel();
       const location = res.headers.get("Location");
       if (!location) break;
       let nextUrl: string;
@@ -80,11 +102,12 @@ async function resolveShortLink(
     }
 
     if (res.ok && platform === "spotify") {
-      const body = await res.text();
+      const body = await readTextCapped(res, MAX_SHORT_LINK_BODY);
       const fromHtml = extractSpotifyTrackFromHtml(body);
       if (fromHtml) return fromHtml;
     }
 
+    await res.body?.cancel();
     if (res.status === 404) {
       throw new HttpError(404, "Track link not found");
     }
@@ -188,7 +211,7 @@ async function handleResolve(url: URL): Promise<Response> {
 
   const track = await resolveByRef(ref);
   const body: ResolveResponse = { track };
-  return jsonResponse(body);
+  return jsonResponse(body, 200, trackCacheControl(track));
 }
 
 async function handleLyrics(url: URL): Promise<Response> {
@@ -199,7 +222,7 @@ async function handleLyrics(url: URL): Promise<Response> {
     }
     const id = Number.parseInt(idParam, 10);
     const body: LyricsResponse = await getLyricsById(id);
-    return jsonResponse(body);
+    return jsonResponse(body, 200, body.lyrics ? CACHE_CONTROL : SHORT_CACHE_CONTROL);
   }
 
   const title = url.searchParams.get("title")?.trim() ?? "";
@@ -225,7 +248,7 @@ async function handleLyrics(url: URL): Promise<Response> {
     album,
     durationSec,
   });
-  return jsonResponse(body);
+  return jsonResponse(body, 200, body.lyrics ? CACHE_CONTROL : SHORT_CACHE_CONTROL);
 }
 
 export async function routeApiRequest(request: Request): Promise<Response> {
